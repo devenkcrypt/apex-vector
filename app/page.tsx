@@ -1,64 +1,251 @@
-import Image from "next/image";
+"use client";
+
+import { useState, useMemo } from "react";
+import { FileUpload } from "@/components/FileUpload";
+import { LivePreview } from "@/components/LivePreview";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { Loader2, ArrowRight, Code2, Sparkles, FileCode2, Download, CheckCircle2, Settings2 } from "lucide-react";
 
 export default function Home() {
+  const [files, setFiles] = useState<File[]>([]);
+  const [isLoading, setIsLoading] = useState(false);
+  const [targetTech, setTargetTech] = useState("Next.js");
+  const [migratedData, setMigratedData] = useState<{
+    migratedCode?: string;
+    files?: { path: string; content: string }[];
+    explanation?: string;
+    detectedSourceTech?: string;
+  } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const handleFilesSelected = async (selectedFiles: File[]) => {
+    setFiles(selectedFiles);
+    setError(null);
+    setMigratedData(null);
+  };
+
+  const handleDownload = async () => {
+    if (!migratedData) return;
+
+    if (migratedData.files) {
+      const JSZip = (await import("jszip")).default;
+      const zip = new JSZip();
+
+      migratedData.files.forEach((file) => {
+        zip.file(file.path, file.content);
+      });
+
+      const blob = await zip.generateAsync({ type: "blob" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "migrated-project.zip";
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+  };
+
+  const handleMigrate = async () => {
+    if (files.length === 0) return;
+
+    setIsLoading(true);
+    setError(null);
+
+    try {
+      const formData = new FormData();
+      formData.append("file", files[0]);
+      formData.append("targetTech", targetTech);
+
+      const response = await fetch("/api/migrate", {
+        method: "POST",
+        body: formData,
+      });
+
+      if (!response.ok) {
+        throw new Error("Migration failed");
+      }
+
+      const data = await response.json();
+      setMigratedData(data);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "An error occurred");
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const previewFiles = useMemo(() => {
+    if (!migratedData?.files) return {};
+    return migratedData.files.reduce((acc, file) => {
+      const path = file.path.startsWith("/") ? file.path : `/${file.path}`;
+      acc[path] = file.content;
+      return acc;
+    }, {} as Record<string, string>);
+  }, [migratedData]);
+
   return (
-    <div className="flex min-h-screen items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex min-h-screen w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the page.tsx file.
+    <div className="min-h-screen bg-zinc-50 dark:bg-zinc-950 text-zinc-900 dark:text-zinc-50 selection:bg-primary/10">
+      {/* Header */}
+      <header className="sticky top-0 z-50 border-b bg-white/80 dark:bg-zinc-950/80 backdrop-blur-xl">
+        <div className="container mx-auto px-4 h-16 flex items-center justify-between">
+          <div className="flex items-center gap-2 font-bold text-lg tracking-tight">
+            <div className="w-8 h-8 bg-primary rounded-lg flex items-center justify-center text-primary-foreground shadow-sm">
+              <Code2 className="w-5 h-5" />
+            </div>
+            <span className="text-xl">MigrationTool</span>
+          </div>
+          <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-muted-foreground">
+            <a href="#" className="hover:text-foreground transition-colors">Features</a>
+            <a href="#" className="hover:text-foreground transition-colors">Docs</a>
+            <Button size="sm">Get Started</Button>
+          </nav>
+        </div>
+      </header>
+
+      <main className="container mx-auto px-4 py-6 space-y-6 max-w-[1400px]">
+        {/* Hero Section */}
+        <section className="text-center space-y-4 max-w-3xl mx-auto">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-primary/10 text-primary text-xs font-medium ">
+            <Sparkles className="w-3 h-3" />
+            <span>AI-Powered Code Migration</span>
+          </div>
+          <h1 className="text-4xl md:text-4xl font-bold tracking-tight leading-tight">
+            Modernize your <span className="text-primary">Legacy Code</span> instantly.
           </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
+          <p className="text-lg text-muted-foreground leading-relaxed">
+            Upload your legacy project files. Our AI engine detects the stack and converts it to your chosen modern framework.
           </p>
+        </section>
+
+        {/* Main Grid Layout */}
+        <div className="grid lg:grid-cols-2 gap-8 items-start">
+          {/* Left Column: Source */}
+          <Card className="h-full border-zinc-200 dark:border-zinc-800 shadow-sm bg-white dark:bg-zinc-900">
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2 text-xl">
+                <FileCode2 className="w-5 h-5 text-primary" />
+                Project Source
+              </CardTitle>
+              <CardDescription>
+                Upload your legacy project files (.zip, .cs, .java, .py, etc).
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <FileUpload onFilesSelected={handleFilesSelected} isLoading={isLoading} />
+
+              {migratedData?.detectedSourceTech && (
+                <div className="mt-6 p-4 bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-900/50 rounded-lg flex items-center gap-3">
+                  <div className="w-8 h-8 rounded-full bg-green-100 dark:bg-green-900/50 flex items-center justify-center text-green-600 dark:text-green-400">
+                    <CheckCircle2 className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <p className="text-xs text-green-600 dark:text-green-400 font-medium uppercase tracking-wider">Detected Source</p>
+                    <p className="font-semibold text-green-900 dark:text-green-100">{migratedData.detectedSourceTech}</p>
+                  </div>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          {/* Right Column: Target & Actions */}
+          <Card className="h-full border-zinc-200 dark:border-zinc-800 shadow-sm flex flex-col bg-white dark:bg-zinc-900">
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2 text-xl">
+                <Settings2 className="w-5 h-5 text-primary" />
+                Configuration
+              </CardTitle>
+              <CardDescription>
+                Select your target technology and start migration.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-6 flex-1">
+              <div className="space-y-2">
+                <label className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70">
+                  Target Framework
+                </label>
+                <div className="relative">
+                  <select
+                    value={targetTech}
+                    onChange={(e) => setTargetTech(e.target.value)}
+                    className="flex h-10 w-full items-center justify-between rounded-md border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-zinc-100 ring-offset-background placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 appearance-none"
+                  >
+                    <option value="Next.js">Next.js (React)</option>
+                    <option value="React">React (Vite)</option>
+                    <option value="Vue.js">Vue.js</option>
+                    <option value="Svelte">Svelte</option>
+                    <option value="Angular">Angular</option>
+                    <option value="SolidJS">SolidJS</option>
+                  </select>
+                  <div className="absolute right-3 top-3 pointer-events-none text-muted-foreground">
+                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7"></path></svg>
+                  </div>
+                </div>
+              </div>
+
+              <div className="pt-2">
+                <Button
+                  size="lg"
+                  onClick={handleMigrate}
+                  disabled={files.length === 0 || isLoading}
+                  className="w-full text-base h-12"
+                >
+                  {isLoading ? (
+                    <>
+                      <Loader2 className="mr-2 h-5 w-5 animate-spin" />
+                      Processing Migration...
+                    </>
+                  ) : (
+                    <>
+                      Start Migration
+                      <ArrowRight className="ml-2 h-5 w-5" />
+                    </>
+                  )}
+                </Button>
+              </div>
+
+              {error && (
+                <div className="p-3 bg-destructive/10 text-destructive rounded-lg text-sm font-medium">
+                  {error}
+                </div>
+              )}
+
+              {migratedData && (
+                <div className="space-y-4 pt-4 border-t animate-in fade-in slide-in-from-bottom-2">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2 text-green-600 dark:text-green-400 font-medium">
+                      <CheckCircle2 className="w-5 h-5" />
+                      <span>Migration Successful</span>
+                    </div>
+                    <Button variant="outline" size="sm" onClick={handleDownload} className="gap-2">
+                      <Download className="w-4 h-4" />
+                      Download Zip
+                    </Button>
+                  </div>
+
+                  {migratedData.explanation && (
+                    <div className="text-sm text-muted-foreground bg-muted/50 p-4 rounded-lg border">
+                      <p className="font-medium text-foreground mb-1">AI Analysis:</p>
+                      {migratedData.explanation}
+                    </div>
+                  )}
+                </div>
+              )}
+            </CardContent>
+          </Card>
         </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={16}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
+
+        {/* Live Preview Section */}
+        {migratedData && (
+          <section className="space-y-4 animate-in fade-in slide-in-from-bottom-8 duration-700">
+            <div className="flex items-center justify-between">
+              <h2 className="text-2xl font-bold tracking-tight">Live Preview</h2>
+            </div>
+            <div className="rounded-xl overflow-hidden border shadow-2xl">
+              <LivePreview files={previewFiles} targetTech={targetTech} />
+            </div>
+          </section>
+        )}
       </main>
     </div>
   );
