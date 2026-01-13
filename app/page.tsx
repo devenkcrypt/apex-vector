@@ -91,7 +91,7 @@ export default function Home() {
         <div className="container mx-auto px-4 h-16 flex items-center justify-between">
           <div className="flex items-center gap-2 font-bold text-lg tracking-tight">
             <div className="w-10 h-10 p-0 rounded-lg flex items-center justify-center text-primary-foreground shadow-sm">
-              <img src="/img/logo2.png" alt="Apex Vector Logo" height={80} width={80}/>
+              <img src="/img/logo2.png" alt="Apex Vector Logo" height={80} width={80} />
             </div>
             <span className="text-xl">Apex Vector</span>
           </div>
@@ -215,7 +215,7 @@ export default function Home() {
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2 text-green-600 dark:text-green-400 font-medium">
                       <CheckCircle2 className="w-5 h-5" />
-                      <span>Migration Successful</span>
+                      <span>Migration Successful !</span>
                     </div>
                     <Button variant="outline" size="sm" onClick={handleDownload} className="gap-2">
                       <Download className="w-4 h-4" />
