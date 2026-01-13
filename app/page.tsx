@@ -18,6 +18,7 @@ export default function Home() {
     detectedSourceTech?: string;
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [streamingText, setStreamingText] = useState("");
 
   const handleFilesSelected = async (selectedFiles: File[]) => {
     setFiles(selectedFiles);
@@ -51,23 +52,110 @@ export default function Home() {
 
     setIsLoading(true);
     setError(null);
+    setStreamingText("");
+    setMigratedData(null);
 
     try {
-      const formData = new FormData();
-      formData.append("file", files[0]);
-      formData.append("targetTech", targetTech);
+      const file = files[0];
+      let contentToMigrate = "";
+      let fileName = file.name;
+      let isZip = fileName.endsWith(".zip");
+      let processedFiles: Record<string, string> | null = null;
+
+      if (isZip) {
+        const JSZip = (await import("jszip")).default;
+        const zip = new JSZip();
+        const arrayBuffer = await file.arrayBuffer();
+        const loadedZip = await zip.loadAsync(arrayBuffer);
+
+        const extractedFiles: Record<string, string> = {};
+        const promises: Promise<void>[] = [];
+
+        loadedZip.forEach((relativePath, zipEntry) => {
+          const isIgnored = relativePath.includes("/bin/") ||
+            relativePath.includes("/obj/") ||
+            relativePath.includes("/.git/") ||
+            relativePath.includes("/.vs/") ||
+            relativePath.includes("node_modules") ||
+            relativePath.includes("packages") ||
+            relativePath.includes("vendor") ||
+            relativePath.includes("__pycache__");
+
+          const isValidExtension = /\.(aspx|cs|config|css|js|json|ts|tsx|jsx|java|xml|py|php|html|md)$/i.test(relativePath);
+
+          if (!zipEntry.dir && !isIgnored && isValidExtension) {
+            promises.push(
+              zipEntry.async("string").then((content) => {
+                if (content.length < 50000) {
+                  extractedFiles[relativePath] = content;
+                }
+              })
+            );
+          }
+        });
+
+        await Promise.all(promises);
+        processedFiles = extractedFiles;
+      } else {
+        contentToMigrate = await file.text();
+      }
+
+      const payload = JSON.stringify({
+        content: contentToMigrate,
+        files: processedFiles,
+        fileName: fileName,
+        targetTech: targetTech,
+      });
+
+      if (payload.length > 4 * 1024 * 1024) {
+        throw new Error("Project is too large to process. Please try uploading a smaller zip file or individual files.");
+      }
 
       const response = await fetch("/api/migrate", {
         method: "POST",
-        body: formData,
+        headers: { "Content-Type": "application/json" },
+        body: payload,
       });
 
       if (!response.ok) {
-        throw new Error("Migration failed");
+        const errorData = await response.json();
+        throw new Error(errorData.error || "Migration failed");
       }
 
-      const data = await response.json();
-      setMigratedData(data);
+      const reader = response.body?.getReader();
+      if (!reader) throw new Error("Failed to start stream");
+
+      let accumulatedText = "";
+      const decoder = new TextDecoder();
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+
+        const chunk = decoder.decode(value, { stream: true });
+        accumulatedText += chunk;
+        setStreamingText(accumulatedText);
+      }
+
+      // Parse the final JSON
+      const cleanJson = accumulatedText.replace(/```json/g, "").replace(/```/g, "").trim();
+      const parsed = JSON.parse(cleanJson);
+
+      const { validateAndFixImports } = await import("@/lib/migration-utils");
+
+      // Validate and fix imports on client side
+      if (parsed.files && Array.isArray(parsed.files)) {
+        parsed.files = parsed.files.map((file: { path: string; content: string }) => ({
+          ...file,
+          content: validateAndFixImports(file.content, file.path)
+        }));
+      }
+
+      if (parsed.migratedCode) {
+        parsed.migratedCode = validateAndFixImports(parsed.migratedCode, fileName);
+      }
+
+      setMigratedData(parsed);
     } catch (err) {
       setError(err instanceof Error ? err.message : "An error occurred");
     } finally {
@@ -207,6 +295,18 @@ export default function Home() {
               {error && (
                 <div className="p-3 bg-destructive/10 text-destructive rounded-lg text-sm font-medium">
                   {error}
+                </div>
+              )}
+
+              {isLoading && streamingText && (
+                <div className="mt-4 p-4 bg-zinc-100 dark:bg-zinc-800/50 rounded-lg border border-dashed border-zinc-300 dark:border-zinc-700 animate-pulse">
+                  <div className="flex items-center gap-2 mb-2">
+                    <Loader2 className="w-4 h-4 animate-spin text-primary" />
+                    <span className="text-sm font-medium">AI is generating code...</span>
+                  </div>
+                  <div className="text-[10px] font-mono text-muted-foreground line-clamp-3 overflow-hidden">
+                    {streamingText}
+                  </div>
                 </div>
               )}
 
