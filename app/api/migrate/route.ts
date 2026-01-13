@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { GoogleGenerativeAI, HarmCategory, HarmBlockThreshold } from "@google/generative-ai";
 import JSZip from "jszip";
+import { validateAndFixImports } from "./validateImports";
 
 // Initialize Gemini
 const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY || "");
@@ -143,11 +144,16 @@ export async function POST(req: NextRequest) {
          - Store complex state in the parent component and pass down as props
          - Arrays and objects in state should use proper spread operators for updates
       
-      6. **IMPORTS AND PATHS**:
+      6. **IMPORTS AND PATHS - CRITICAL**:
          - Use RELATIVE IMPORTS: "./components/..." NOT "@/components/..."
          - Ensure all imports point to files that actually exist in your output
-         - Import only what you use
+         - **ALWAYS import components BEFORE using them**
+         - **For lucide-react icons**: If you use ANY icon component like <Package />, <Home />, <User />, etc., you MUST import it:
+           ✅ CORRECT: import { Package, Home, User } from "lucide-react";
+           ❌ WRONG: Using <Package /> without importing it first
+         - **Every component used in JSX MUST be imported at the top of the file**
          - Use default imports for default exports, named imports for named exports
+         - Double-check: scan your entire file to ensure every component name in JSX has a corresponding import
       
       7. **WORKING CODE ONLY**:
          - Test your mental model: would this code run in a browser?
@@ -211,6 +217,7 @@ export async function POST(req: NextRequest) {
       FINAL VALIDATION CHECKLIST - DO THIS BEFORE RETURNING:
       □ All components have proper exports
       □ All imports match the exports in the files
+      □ All components used in JSX are imported (especially lucide-react icons)
       □ No React Context or Providers used
       □ No server-side code or APIs
       □ All state is managed with useState/props
@@ -225,9 +232,23 @@ export async function POST(req: NextRequest) {
     const text = response.text();
     
     const cleanJson = text.replace(/```json/g, "").replace(/```/g, "").trim();
+    const parsed = JSON.parse(cleanJson);
+    
+    // Validate and fix imports in all generated files
+    if (parsed.files && Array.isArray(parsed.files)) {
+      parsed.files = parsed.files.map((file: { path: string; content: string }) => ({
+        ...file,
+        content: validateAndFixImports(file.content, file.path)
+      }));
+    }
+    
+    // Also validate the main migratedCode if it exists
+    if (parsed.migratedCode) {
+      parsed.migratedCode = validateAndFixImports(parsed.migratedCode, file.name);
+    }
     
     return NextResponse.json({
-      ...JSON.parse(cleanJson),
+      ...parsed,
       detectedSourceTech: sourceTech
     });
 
