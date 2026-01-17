@@ -1,6 +1,6 @@
 import { GoogleGenerativeAI } from "@google/generative-ai";
 
-const genAI = new GoogleGenerativeAI("AIzaSyDexFA554_hnm01eooRqxmtehvbMCKnZI4");
+const genAI = new GoogleGenerativeAI("YOUR_API_KEY");
 
 async function listModels() {
   try {
